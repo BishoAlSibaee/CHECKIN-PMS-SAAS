@@ -10,6 +10,7 @@ use App\Models\Room;
 use App\Models\Suite;
 use Illuminate\Http\Request;
 use Illuminate\Http\Response;
+use App\Services\Grms\GrmsReservationPayload;
 use App\Services\Grms\GrmsSignatureService;
 
 /**
@@ -70,7 +71,7 @@ class GrmsSnapshotController extends Controller
             ->where('expire_date', '>=', now()->toDateString())
             ->where('start_date', '<=', now()->addDays($windowDays)->toDateString())
             ->whereNotIn('reservation_status', [Reservation::STATUS_CANCELLED])
-            ->with('reservationRooms.room')
+            ->with(['reservationRooms.room.roomType', 'client'])
             ->get();
 
         $revenueCodes = PosCategory::where(fn ($q) => $q->whereNull('hotel_id')->orWhere('hotel_id', $hotelId))
@@ -86,14 +87,7 @@ class GrmsSnapshotController extends Controller
                 'room_type' => $r->roomType?->name_en,
                 'floor' => $r->floor?->number,
             ]),
-            'reservations' => $reservations->map(fn (Reservation $r) => [
-                'id' => (string) $r->id,
-                'confirmation_code' => $r->confirmation_code,
-                'status' => \App\Services\Grms\GrmsContractEnums::reservationStatus((int) $r->reservation_status),
-                'check_in_date' => $r->start_date,
-                'check_out_date' => $r->expire_date,
-                'rooms' => $r->reservationRooms->map(fn ($rr) => ['room' => ['code' => $rr->room?->number]])->values(),
-            ]),
+            'reservations' => $reservations->map(fn (Reservation $r) => GrmsReservationPayload::build($r)),
             'revenue_codes' => $revenueCodes->map(fn (PosCategory $c) => [
                 'code' => (string) $c->id,
                 'name' => $c->name_en,

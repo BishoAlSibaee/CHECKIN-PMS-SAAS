@@ -3,11 +3,17 @@
 namespace Tests\Feature\Grms;
 
 use App\Events\HotelLiveUpdated;
+use App\Models\Client;
 use App\Models\GrmsHotelCredential;
+use App\Models\Reservation;
+use App\Models\Reservation_source;
+use App\Models\ReservationRoom;
 use App\Models\Room;
+use App\Models\Stay_reason;
 use App\Services\Grms\GrmsCredentialService;
 use App\Services\Grms\GrmsSignatureService;
 use App\Services\HotelLivePublisher;
+use Carbon\Carbon;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Event;
 use Tests\TestCase;
@@ -293,6 +299,84 @@ class GrmsV1EventsTest extends TestCase
 
         $response->assertStatus(200);
         $this->assertGreaterThan(0, count($response->json('rooms')));
+    }
+
+    /**
+     * Regression: GrmsSnapshotController used to build its own thin,
+     * hand-rolled reservation shape that dropped `primary_guest` entirely —
+     * GRMS's ReservationHandler rejected every synced reservation as
+     * invalid_value because of it. It must now reuse the same
+     * GrmsReservationPayload the real-time event path already uses.
+     */
+    public function test_snapshot_reservations_include_the_primary_guest(): void
+    {
+        $hotelId = $this->hotelId();
+        DB::table('hotels')->where('id', $hotelId)->update(['pms_protocol' => 'v1']);
+        [$keyId, $secret] = $this->inboundCredentialForHotel($hotelId);
+
+        $room = Room::whereHas('building', fn ($q) => $q->where('hotel_id', $hotelId))->first();
+        $client = Client::create([
+            'first_name' => 'Guest',
+            'last_name' => 'Snapshot'.$this->uniqueSuffix(),
+            'international_code' => '+966',
+            'mobile' => '05'.substr($this->uniqueSuffix(), -8),
+            'IdType' => 'PASSPORT',
+            'IdNumber' => 'TEST-'.$this->uniqueSuffix(),
+            'gender' => 'MALE',
+            'guest_type' => 'VISITOR',
+        ]);
+        $start = now()->addDay()->toDateString();
+        $end = now()->addDays(3)->toDateString();
+
+        $reservation = Reservation::query()->create([
+            'client_id' => $client->id,
+            'start_date' => $start,
+            'expire_date' => $end,
+            'nights' => Carbon::parse($start)->diffInDays(Carbon::parse($end)),
+            'reservation_type' => 0,
+            'reservation_status' => Reservation::STATUS_CONFIRMED,
+            'stay_reason_id' => Stay_reason::first()->id,
+            'reservation_source_id' => Reservation_source::first()->id,
+            'rent_type' => 0,
+            'price_calculation_mode' => 0,
+            'base_price' => 500,
+            'classification_discount' => 0,
+            'discount' => 0,
+            'extras' => 0,
+            'penalties' => 0,
+            'subtotal' => 500,
+            'taxes' => 75,
+            'total' => 575,
+            'logedin' => Reservation::LOGEDIN_NOT_IN_HOUSE,
+            'login_time' => $start,
+            'user_id' => $this->apiTestUser()->id,
+        ]);
+        ReservationRoom::query()->create([
+            'reservation_id' => $reservation->id,
+            'room_id' => $room->id,
+            'price' => 287.5,
+        ]);
+
+        $timestamp = (string) time();
+        $signature = app(GrmsSignatureService::class)->sign($timestamp, '', $secret);
+
+        $response = $this->call(
+            'GET',
+            '/api/grms/v1/snapshot',
+            [], [], [],
+            $this->transformHeadersToServerVars([
+                'X-Key-Id' => $keyId,
+                'X-Timestamp' => $timestamp,
+                'X-Signature' => $signature,
+            ]),
+        );
+
+        $response->assertStatus(200);
+        $synced = collect($response->json('reservations'))->firstWhere('id', (string) $reservation->id);
+        $this->assertNotNull($synced);
+        $this->assertNotNull($synced['primary_guest'] ?? null);
+        $this->assertSame((string) $client->id, $synced['primary_guest']['id']);
+        $this->assertSame('+966'.$client->mobile, $synced['primary_guest']['mobile']);
     }
 
     public function test_reconcile_includes_room_status_only_for_today(): void

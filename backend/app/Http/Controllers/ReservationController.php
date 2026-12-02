@@ -203,7 +203,7 @@ class ReservationController extends Controller
 
         $data = match ($type) {
             'reservation.created', 'reservation.updated' => [
-                'reservation' => $this->grmsReservationPayload($reservation),
+                'reservation' => \App\Services\Grms\GrmsReservationPayload::build($reservation),
             ],
             // Contract section 5: rooms[] is "all, or the cancelled ones" —
             // for a whole-reservation cancel (this generic path) that's ALL
@@ -248,94 +248,12 @@ class ReservationController extends Controller
         );
     }
 
-    /** The contract's exact `reservation` shape — docs/pms-contract.md section 5. */
-    private function grmsReservationPayload(Reservation $reservation): array
-    {
-        $payload = [
-            'id' => (string) $reservation->id,
-            'confirmation_code' => $reservation->confirmation_code,
-            'status' => $reservation->is_no_show
-                ? 'no_show'
-                : \App\Services\Grms\GrmsContractEnums::reservationStatus((int) $reservation->reservation_status),
-            'check_in_date' => $reservation->start_date,
-            'check_out_date' => $reservation->expire_date,
-            'primary_guest' => $this->grmsGuestPayload($reservation->client),
-            'rooms' => $reservation->reservationRooms
-                ->filter(fn (ReservationRoom $rr) => !ReservationRoom::isCancelled((int) $rr->status))
-                ->map(fn (ReservationRoom $rr) => [
-                    'room' => ['code' => $rr->room?->number],
-                    'room_type' => $rr->room?->roomType?->name_en,
-                    'check_in_date' => $reservation->start_date,
-                    'check_out_date' => $reservation->expire_date,
-                    // We don't track per-room occupant counts — 1 is a safe
-                    // placeholder until/unless GRMS tells us this matters.
-                    'guests' => 1,
-                ])
-                ->values(),
-        ];
-
-        $suite = $this->grmsSuiteMarker($reservation);
-        if ($suite !== null) {
-            $payload['suite'] = $suite;
-        }
-
-        return $payload;
-    }
-
-    /**
-     * Contract section 5 "Suites": present only for a WHOLE-suite booking —
-     * every active room on the reservation belongs to the same suite, and
-     * every active member room of that suite is on the reservation (no
-     * partial booking, no extra ordinary room mixed in). Absent otherwise,
-     * even if some of the rooms happen to be suite members.
-     *
-     * @return array{id: string, number: string}|null
-     */
-    private function grmsSuiteMarker(Reservation $reservation): ?array
-    {
-        $activeRooms = $reservation->reservationRooms
-            ->filter(fn (ReservationRoom $rr) => !ReservationRoom::isCancelled((int) $rr->status))
-            ->map(fn (ReservationRoom $rr) => $rr->room)
-            ->filter();
-
-        if ($activeRooms->isEmpty()) {
-            return null;
-        }
-
-        $suiteIds = $activeRooms->map(fn ($room) => $room->suite_id)->unique();
-        if ($suiteIds->count() !== 1 || $suiteIds->first() === null) {
-            return null;
-        }
-
-        $suite = \App\Models\Suite::find($suiteIds->first());
-        if ($suite === null) {
-            return null;
-        }
-
-        $suiteMemberCount = \App\Models\Room::where('suite_id', $suite->id)->where('active', 1)->count();
-        if ($suiteMemberCount !== $activeRooms->count()) {
-            return null;
-        }
-
-        return ['id' => (string) $suite->id, 'number' => (string) $suite->number];
-    }
-
     /** Whether any active room on this reservation belongs to a suite — gates the move-debounce delay. */
     private function grmsHasSuiteRoom(Reservation $reservation): bool
     {
         return $reservation->reservationRooms
             ->filter(fn (ReservationRoom $rr) => !ReservationRoom::isCancelled((int) $rr->status))
             ->contains(fn (ReservationRoom $rr) => $rr->room?->suite_id !== null);
-    }
-
-    /** The contract's `primary_guest` shape — docs/pms-contract.md section 5. */
-    private function grmsGuestPayload(?\App\Models\Client $client): ?array
-    {
-        if ($client === null) {
-            return null;
-        }
-
-        return \App\Services\Grms\GrmsGuestPayload::build($client);
     }
 
     /**
@@ -936,7 +854,7 @@ class ReservationController extends Controller
      * accounting reversal) with two differences: no refund is ever allowed
      * regardless of the hotel's refund policy (see RefundPolicyService::
      * assertRefundable()), and GRMS is told "no_show" instead of
-     * "cancelled" (see grmsReservationPayload()). Direct bookings only —
+     * "cancelled" (see GrmsReservationPayload::build()). Direct bookings only —
      * an OTA/Channex reservation's terms are the channel's to decide, and
      * this PMS has no authority to cancel or reclassify one on its own.
      */
@@ -1436,7 +1354,7 @@ class ReservationController extends Controller
                         'reservation',
                         (string) $reservation->id,
                         (int) $freshReservation->version,
-                        ['reservation' => $this->grmsReservationPayload($freshReservation)],
+                        ['reservation' => \App\Services\Grms\GrmsReservationPayload::build($freshReservation)],
                         5,
                     );
                 } else {
