@@ -562,6 +562,17 @@ export class HotelService {
     this.clientsSubject.next(clients);
   }
 
+  getClientBy(filters: { mobile?: string; email?: string; IdNumber?: string }): Observable<any> {
+    const params: string[] = [];
+    if (filters.mobile) params.push(`mobile=${encodeURIComponent(filters.mobile)}`);
+    if (filters.email) params.push(`email=${encodeURIComponent(filters.email)}`);
+    if (filters.IdNumber) params.push(`IdNumber=${encodeURIComponent(filters.IdNumber)}`);
+
+    return this.http.get<any>(`${this.dataService.Url}users/getClientBy?${params.join('&')}`, {
+      headers: this.dataService.getHeaders()
+    });
+  }
+
   addClient(client: any): Observable<any> {
     return this.http.post<any>(`${this.dataService.Url}users/addClient`, client, {
       headers: this.dataService.getHeaders()

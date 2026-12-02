@@ -92,10 +92,18 @@
                   </div>
                   <button type="button" class="btn-close btn-sm" (click)="clearSelectedClient()" [attr.aria-label]="'COMMON.CANCEL' | translate"></button>
                 </div>
-                <div class="ui-empty ui-empty--compact mt-3" *ngIf="!client">
+                <div class="ui-empty ui-empty--compact mt-3" *ngIf="!client && !clientSearchHasNoResults">
                   <span class="ui-empty__icon" aria-hidden="true"><i class="bi bi-person-plus"></i></span>
                   <p class="ui-empty__title">{{ 'RESERVATIONS.CLIENT_SEARCH_PLACEHOLDER' | translate }}</p>
                   <p class="ui-empty__text">{{ 'RESERVATIONS.CLIENT_SEARCH_HINT' | translate }}</p>
+                </div>
+                <div class="ui-empty ui-empty--compact mt-3" *ngIf="!client && clientSearchHasNoResults">
+                  <span class="ui-empty__icon" aria-hidden="true"><i class="bi bi-person-x"></i></span>
+                  <p class="ui-empty__title">{{ 'RESERVATIONS.CLIENT_NOT_FOUND' | translate }}</p>
+                  <p class="ui-empty__text">{{ 'RESERVATIONS.CLIENT_NOT_FOUND_HINT' | translate }}</p>
+                  <button type="button" class="btn btn-primary btn-sm mt-2" (click)="openAddClientModal()">
+                    <i class="bi bi-plus-lg me-1" aria-hidden="true"></i>{{ 'RESERVATIONS.ADD_NEW_CLIENT' | translate }}
+                  </button>
                 </div>
                 <input type="hidden" [(ngModel)]="reservation.client_id" name="client_id" />
 
@@ -774,4 +782,135 @@
       </div>
     </div>
   </div>
+
+<div *ngIf="showAddClientModal" class="modal-backdrop-custom" (click)="closeAddClientModal()">
+  <div class="modal-content-custom card border-0 shadow-lg"
+       (click)="$event.stopPropagation()"
+       role="dialog"
+       aria-modal="true"
+       [attr.aria-labelledby]="'create-reservation-client-modal-title'">
+    <div class="card-header bg-white py-3 border-bottom d-flex align-items-center justify-content-between">
+      <div>
+        <p class="small text-muted text-uppercase fw-semibold mb-1">{{ 'CLIENTS.EYEBROW' | translate }}</p>
+        <h2 class="h5 mb-0" id="create-reservation-client-modal-title">{{ 'CLIENTS.ADD_CLIENT' | translate }}</h2>
+      </div>
+      <button type="button" class="btn btn-sm btn-light" (click)="closeAddClientModal()"
+              [attr.aria-label]="'COMMON.CANCEL' | translate" [disabled]="isSavingNewClient">
+        <i class="bi bi-x-lg" aria-hidden="true"></i>
+      </button>
+    </div>
+    <div class="card-body p-4">
+      <div class="alert alert-warning d-flex align-items-center justify-content-between gap-2" *ngIf="duplicateClientFound">
+        <span>
+          {{ 'RESERVATIONS.CLIENT_ALREADY_EXISTS' | translate:{ name: duplicateClientFound.first_name + ' ' + duplicateClientFound.last_name } }}
+        </span>
+        <button type="button" class="btn btn-sm btn-primary text-nowrap" (click)="useDuplicateClient()">
+          {{ 'RESERVATIONS.USE_THIS_CLIENT' | translate }}
+        </button>
+      </div>
+      <div class="row g-3">
+        <div class="col-md-6">
+          <label class="form-label small fw-bold" for="newClientFirstName">{{ 'CLIENTS.FIRST_NAME' | translate }} <span class="text-danger">*</span></label>
+          <input id="newClientFirstName" type="text" [(ngModel)]="newClient.first_name" name="newClientFirstName" class="form-control"
+                 [class.is-invalid]="isSubmittedNewClient && !newClient.first_name" autocomplete="off">
+          <div class="invalid-feedback" *ngIf="isSubmittedNewClient && !newClient.first_name">
+            {{ 'CLIENTS.FIRST_NAME' | translate }} {{ 'CLIENTS.REQUIRED_FIELD' | translate }}
+          </div>
+        </div>
+        <div class="col-md-6">
+          <label class="form-label small fw-bold" for="newClientLastName">{{ 'CLIENTS.LAST_NAME' | translate }} <span class="text-danger">*</span></label>
+          <input id="newClientLastName" type="text" [(ngModel)]="newClient.last_name" name="newClientLastName" class="form-control"
+                 [class.is-invalid]="isSubmittedNewClient && !newClient.last_name" autocomplete="off">
+          <div class="invalid-feedback" *ngIf="isSubmittedNewClient && !newClient.last_name">
+            {{ 'CLIENTS.LAST_NAME' | translate }} {{ 'CLIENTS.REQUIRED_FIELD' | translate }}
+          </div>
+        </div>
+        <div class="col-md-6">
+          <label class="form-label small fw-bold" for="newClientEmail">{{ 'CLIENTS.EMAIL' | translate }}</label>
+          <input id="newClientEmail" type="email" [(ngModel)]="newClient.email" name="newClientEmail" class="form-control" autocomplete="off">
+        </div>
+        <div class="col-md-6">
+          <label class="form-label small fw-bold" for="newClientMobile">{{ 'CLIENTS.MOBILE' | translate }} <span class="text-danger">*</span></label>
+          <div class="input-group" [class.is-invalid]="isSubmittedNewClient && !newClient.mobile">
+            <div class="position-relative" style="max-width: 90px;">
+              <input type="text"
+                     [(ngModel)]="newClient.international_code"
+                     name="newClientCountryCode"
+                     (input)="filterCountryCodes()"
+                     (focus)="showCountryDropdown = true"
+                     (blur)="onBlurCountry()"
+                     class="form-control border-end-0 text-center px-1"
+                     placeholder="+966"
+                     style="font-size: 0.8rem; height: 100%;"
+                     [attr.aria-label]="'CLIENTS.COUNTRY_CODE' | translate">
+              <div *ngIf="showCountryDropdown && filteredCountryCodes.length > 0"
+                   class="country-dropdown shadow-sm border rounded">
+                <button type="button" *ngFor="let country of filteredCountryCodes"
+                        (click)="selectCountryCode(country.code)"
+                        class="country-option p-2 small w-100 text-start border-0 bg-transparent">
+                  <span class="fw-bold">{{ country.code }}</span>
+                  <span class="text-muted ms-1">{{ country.key | translate }}</span>
+                </button>
+              </div>
+            </div>
+            <input id="newClientMobile" type="text" [(ngModel)]="newClient.mobile" name="newClientMobile" class="form-control"
+                   [class.is-invalid]="isSubmittedNewClient && !newClient.mobile" placeholder="5XXXXXXXX">
+          </div>
+          <div class="invalid-feedback d-block" *ngIf="isSubmittedNewClient && !newClient.mobile">
+            {{ 'CLIENTS.MOBILE' | translate }} {{ 'CLIENTS.REQUIRED_FIELD' | translate }}
+          </div>
+        </div>
+        <div class="col-md-6">
+          <label class="form-label small fw-bold" for="newClientIdType">{{ 'CLIENTS.ID_TYPE' | translate }}</label>
+          <select id="newClientIdType" [(ngModel)]="newClient.IdType" name="newClientIdType" class="form-select">
+            <option value="ID">{{ 'CLIENTS.ID_CARD' | translate }}</option>
+            <option value="PASSPORT">{{ 'CLIENTS.PASSPORT' | translate }}</option>
+          </select>
+        </div>
+        <div class="col-md-6">
+          <label class="form-label small fw-bold" for="newClientIdNumber">{{ 'CLIENTS.ID_NUMBER' | translate }} <span class="text-danger">*</span></label>
+          <input id="newClientIdNumber" type="text" [(ngModel)]="newClient.IdNumber" name="newClientIdNumber" class="form-control"
+                 [class.is-invalid]="isSubmittedNewClient && !newClient.IdNumber" autocomplete="off">
+          <div class="invalid-feedback" *ngIf="isSubmittedNewClient && !newClient.IdNumber">
+            {{ 'CLIENTS.ID_NUMBER' | translate }} {{ 'CLIENTS.REQUIRED_FIELD' | translate }}
+          </div>
+        </div>
+        <div class="col-md-6">
+          <label class="form-label small fw-bold" for="newClientBirth">{{ 'CLIENTS.BIRTH_DATE' | translate }}</label>
+          <input id="newClientBirth" type="date" [(ngModel)]="newClient.birth_date" name="newClientBirth" class="form-control">
+        </div>
+        <div class="col-md-6">
+          <label class="form-label small fw-bold" for="newClientGender">{{ 'CLIENTS.GENDER' | translate }}</label>
+          <select id="newClientGender" [(ngModel)]="newClient.gender" name="newClientGender" class="form-select">
+            <option value="MALE">{{ 'CLIENTS.MALE' | translate }}</option>
+            <option value="FEMALE">{{ 'CLIENTS.FEMALE' | translate }}</option>
+          </select>
+        </div>
+        <div class="col-md-6">
+          <label class="form-label small fw-bold" for="newClientGuestType">{{ 'CLIENTS.GUEST_TYPE' | translate }}</label>
+          <select id="newClientGuestType" [(ngModel)]="newClient.guest_type" name="newClientGuestType" class="form-select">
+            <option value="CITIZEN">{{ 'CLIENTS.CITIZEN' | translate }}</option>
+            <option value="RESIDENT">{{ 'CLIENTS.RESIDENT' | translate }}</option>
+            <option value="VISITOR">{{ 'CLIENTS.VISITOR' | translate }}</option>
+            <option value="GULF CITIZEN">{{ 'CLIENTS.GULF_CITIZEN' | translate }}</option>
+          </select>
+        </div>
+        <div class="col-md-6">
+          <label class="form-label small fw-bold" for="newClientNationality">{{ 'CLIENTS.NATIONALITY' | translate }}</label>
+          <input id="newClientNationality" type="text" [(ngModel)]="newClient.nationality" name="newClientNationality" class="form-control"
+                 [placeholder]="'CLIENTS.NATIONALITY_PLACEHOLDER' | translate" autocomplete="off">
+        </div>
+      </div>
+      <div class="d-flex gap-2 mt-4">
+        <button type="button" class="btn btn-light flex-grow-1" (click)="closeAddClientModal()" [disabled]="isSavingNewClient">
+          {{ 'COMMON.CANCEL' | translate }}
+        </button>
+        <button type="button" class="btn btn-primary flex-grow-1" (click)="saveNewClient()" [disabled]="isSavingNewClient || !!duplicateClientFound">
+          <span *ngIf="isSavingNewClient" class="spinner-border spinner-border-sm me-2" role="status"></span>
+          {{ 'CLIENTS.SAVE_CLIENT' | translate }}
+        </button>
+      </div>
+    </div>
+  </div>
+</div>
 </div>

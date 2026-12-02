@@ -77,6 +77,31 @@ export class CreateReservationComponent implements OnInit, OnDestroy {
   client: Client | null = null;
   clientSearchText = '';
   isSearchingClients = false;
+  /** True once a search of 2+ chars came back empty — drives the "add new client" prompt. */
+  clientSearchHasNoResults = false;
+
+  // Quick "add new client" without leaving the booking wizard.
+  showAddClientModal = false;
+  isSubmittedNewClient = false;
+  isSavingNewClient = false;
+  /** Set when saveNewClient() finds an existing client with the same mobile/email/IdNumber. */
+  duplicateClientFound: Client | null = null;
+  readonly countryCodes: { code: string; name: string; key: string }[] = [
+    { code: '+966', name: 'Saudi Arabia', key: 'COUNTRIES.SAUDI_ARABIA' },
+    { code: '+963', name: 'Syria', key: 'COUNTRIES.SYRIA' },
+    { code: '+971', name: 'UAE', key: 'COUNTRIES.UAE' },
+    { code: '+965', name: 'Kuwait', key: 'COUNTRIES.KUWAIT' },
+    { code: '+974', name: 'Qatar', key: 'COUNTRIES.QATAR' },
+    { code: '+973', name: 'Bahrain', key: 'COUNTRIES.BAHRAIN' },
+    { code: '+968', name: 'Oman', key: 'COUNTRIES.OMAN' },
+    { code: '+962', name: 'Jordan', key: 'COUNTRIES.JORDAN' },
+    { code: '+961', name: 'Lebanon', key: 'COUNTRIES.LEBANON' },
+    { code: '+964', name: 'Iraq', key: 'COUNTRIES.IRAQ' },
+    { code: '+20', name: 'Egypt', key: 'COUNTRIES.EGYPT' },
+  ];
+  filteredCountryCodes: { code: string; name: string; key: string }[] = [...this.countryCodes];
+  showCountryDropdown = false;
+  newClient: any = this.blankNewClient();
   isLoading = false;
   isSaving = false;
   dateRangeError = false;
@@ -810,11 +835,16 @@ export class CreateReservationComponent implements OnInit, OnDestroy {
       switchMap(term => {
         const q = (term || '').trim();
         if (q.length < 2) {
+          this.clientSearchHasNoResults = false;
           return of([]);
         }
         return this.hotelService.fetchClients(q, '20', false).pipe(catchError(() => of([])));
       }),
-      tap(() => (this.isSearchingClients = false))
+      tap(results => {
+        this.isSearchingClients = false;
+        const q = this.clientSearchText.trim();
+        this.clientSearchHasNoResults = q.length >= 2 && results.length === 0;
+      })
     );
 
   clientFormatter = (client: Client | string): string => {
@@ -841,6 +871,7 @@ export class CreateReservationComponent implements OnInit, OnDestroy {
     this.client = null;
     this.reservation.client_id = '';
     this.clientSearchText = '';
+    this.clientSearchHasNoResults = false;
     this.guestClassificationLabel = '';
     this.classificationDiscountRule = null;
     this.suggestedCompanyId = null;
@@ -848,6 +879,7 @@ export class CreateReservationComponent implements OnInit, OnDestroy {
 
   private setSelectedClient(client: Client): void {
     this.client = client;
+    this.clientSearchHasNoResults = false;
     this.reservation.client_id = String(client.id);
     this.clientSearchText = this.formatClientLabel(client);
     this.loadClientClassificationDiscount(client.id);
@@ -859,6 +891,145 @@ export class CreateReservationComponent implements OnInit, OnDestroy {
       this.billToCompany = true;
       this.selectedCompanyId = this.suggestedCompanyId;
     }
+  }
+
+  private blankNewClient(): any {
+    return {
+      first_name: '',
+      last_name: '',
+      email: '',
+      international_code: '+966',
+      mobile: '',
+      IdType: 'ID',
+      IdNumber: '',
+      birth_date: '',
+      gender: 'MALE',
+      guest_type: 'CITIZEN',
+      nationality: '',
+    };
+  }
+
+  filterCountryCodes(): void {
+    const term = (this.newClient.international_code || '').toString().toLowerCase();
+    this.filteredCountryCodes = this.countryCodes.filter(
+      c => c.code.toLowerCase().includes(term) || c.name.toLowerCase().includes(term)
+    );
+    this.showCountryDropdown = true;
+  }
+
+  selectCountryCode(code: string): void {
+    this.newClient.international_code = code;
+    this.showCountryDropdown = false;
+  }
+
+  onBlurCountry(): void {
+    setTimeout(() => (this.showCountryDropdown = false), 200);
+  }
+
+  openAddClientModal(): void {
+    this.newClient = this.blankNewClient();
+    this.isSubmittedNewClient = false;
+    this.isSavingNewClient = false;
+    this.duplicateClientFound = null;
+    this.filteredCountryCodes = [...this.countryCodes];
+
+    // Prefill from whatever the receptionist already typed in the search box —
+    // digits-only means they were searching by phone, not a name.
+    const typed = this.clientSearchText.trim();
+    if (typed) {
+      if (/^[0-9+\s-]+$/.test(typed)) {
+        this.newClient.mobile = typed.replace(/[^0-9]/g, '');
+      } else {
+        const parts = typed.split(/\s+/);
+        this.newClient.first_name = parts[0] || '';
+        this.newClient.last_name = parts.slice(1).join(' ');
+      }
+    }
+
+    this.showAddClientModal = true;
+  }
+
+  closeAddClientModal(): void {
+    if (this.isSavingNewClient) {
+      return;
+    }
+    this.showAddClientModal = false;
+  }
+
+  /** Switches the booking over to the already-existing client the duplicate check found. */
+  useDuplicateClient(): void {
+    if (!this.duplicateClientFound) {
+      return;
+    }
+    this.setSelectedClient(this.duplicateClientFound);
+    this.showAddClientModal = false;
+  }
+
+  saveNewClient(): void {
+    this.isSubmittedNewClient = true;
+    this.duplicateClientFound = null;
+    if (!(this.newClient.first_name && this.newClient.last_name && this.newClient.mobile && this.newClient.IdNumber)) {
+      return;
+    }
+    if (this.isSavingNewClient) {
+      return;
+    }
+
+    this.isSavingNewClient = true;
+
+    // mobile/IdNumber/email are unique per hotel — check first so a real
+    // duplicate shows "use this client" instead of a raw SQL error.
+    this.hotelService.getClientBy({
+      mobile: this.newClient.mobile,
+      IdNumber: this.newClient.IdNumber,
+      email: this.newClient.email || undefined,
+    }).subscribe({
+      next: (res) => {
+        if (res?.success && res.data) {
+          this.isSavingNewClient = false;
+          this.duplicateClientFound = res.data as Client;
+          return;
+        }
+        this.submitNewClient();
+      },
+      error: () => this.submitNewClient(),
+    });
+  }
+
+  private submitNewClient(): void {
+    const payload = {
+      ...this.newClient,
+      email: this.newClient.email || '',
+      birth_date: this.newClient.birth_date || '',
+      nationality: this.newClient.nationality || '',
+      international_code: this.newClient.international_code || '+966',
+    };
+
+    this.hotelService.addClient(payload).subscribe({
+      next: (res) => {
+        this.isSavingNewClient = false;
+        if (!res?.success) {
+          this.dataService.showToast(
+            res?.message || this.translate.instant('MESSAGES.SAVE_ERROR', { item: this.translate.instant('CLIENTS.CLIENT') }),
+            'error'
+          );
+          return;
+        }
+        this.showAddClientModal = false;
+        this.setSelectedClient(res.data as Client);
+        this.dataService.showToast(
+          this.translate.instant('MESSAGES.SAVE_SUCCESS', { item: this.translate.instant('CLIENTS.CLIENT') }),
+          'success'
+        );
+      },
+      error: (err) => {
+        this.isSavingNewClient = false;
+        this.dataService.showToast(
+          err?.error?.message || this.translate.instant('MESSAGES.SAVE_ERROR', { item: this.translate.instant('CLIENTS.CLIENT') }),
+          'error'
+        );
+      }
+    });
   }
 
   private loadClientClassificationDiscount(clientId: number | string): void {

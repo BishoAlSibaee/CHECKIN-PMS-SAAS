@@ -1036,3 +1036,65 @@
     flex-wrap: nowrap;
   }
 }
+
+/* Quick "add new client" modal — same look as the Clients page's own add-client modal. */
+.modal-backdrop-custom {
+  position: fixed;
+  inset: 0;
+  z-index: 1050;
+  background: rgba(15, 23, 42, 0.5);
+  backdrop-filter: blur(4px);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 1rem;
+  animation: create-reservation-modal-fade 0.2s ease-out;
+}
+
+.modal-content-custom {
+  width: 100%;
+  max-width: 36rem;
+  max-height: min(92vh, 46rem);
+  overflow-y: auto;
+  border-radius: 1rem;
+  animation: create-reservation-modal-slide 0.25s ease-out;
+}
+
+.country-dropdown {
+  position: absolute;
+  top: 100%;
+  left: 0;
+  width: 250px;
+  max-height: 200px;
+  overflow-y: auto;
+  background: white;
+  z-index: 1100;
+  margin-top: 4px;
+}
+
+.country-option {
+  cursor: pointer;
+  transition: background 0.2s;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  display: block;
+}
+
+.country-option:hover {
+  background: #f8fafc;
+}
+
+.country-option .fw-bold {
+  color: var(--primary, #0f4c4c);
+}
+
+@keyframes create-reservation-modal-fade {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+@keyframes create-reservation-modal-slide {
+  from { transform: translateY(16px); opacity: 0; }
+  to { transform: translateY(0); opacity: 1; }
+}
