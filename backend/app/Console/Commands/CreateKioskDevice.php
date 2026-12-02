@@ -46,7 +46,16 @@ class CreateKioskDevice extends Command
         $serviceUser->hotels()->syncWithoutDetaching([$building->hotel_id]);
         app(PermissionRegistrar::class)->setPermissionsTeamId($building->hotel_id);
 
-        $kioskRole = Role::where('name', 'kiosk')->where('guard_name', 'api')->first();
+        // Explicit hotel_id, not a plain scoped query — same reasoning as every
+        // other role lookup in this codebase (see HotelRoleProvisioningService):
+        // a plain Role::where() isn't reliably scoped to the just-set team id
+        // here, and would silently return *some* hotel's "kiosk" role (e.g. the
+        // very first one ever created) instead of this building's hotel's own.
+        $kioskRole = Role::withoutGlobalScopes()
+            ->where('hotel_id', $building->hotel_id)
+            ->where('name', 'kiosk')
+            ->where('guard_name', 'api')
+            ->first();
         if (!$kioskRole) {
             $this->error("Role 'kiosk' not found. Run: php artisan db:seed --class=PermissionSeeder");
 

@@ -24,17 +24,19 @@ class BuildingUpdateRequest extends FormRequest
      */
     public function rules(): array
     {
+        $hotelId = (int) $this->attributes->get('currentHotelId');
+
         return [
-            'id'=> 'required|numeric|exists:buildings,id',
+            'id'=> ['required', 'numeric', Rule::exists('buildings', 'id')->where('hotel_id', $hotelId)],
             'name'   => [
             'required',
             'string',
-            Rule::unique('buildings', 'name')->ignore($this->id),
+            Rule::unique('buildings', 'name')->where('hotel_id', $hotelId)->ignore($this->id),
         ],
         'number' => [
             'required',
             'string',
-            Rule::unique('buildings', 'number')->ignore($this->id),
+            Rule::unique('buildings', 'number')->where('hotel_id', $hotelId)->ignore($this->id),
         ],
         ];
     }

@@ -2,6 +2,7 @@
 
 namespace Tests\Feature\Tenancy;
 
+use App\Models\Building;
 use App\Models\Hotel;
 use App\Models\Tenant;
 use App\Models\User;
@@ -167,5 +168,45 @@ class TenantIsolationTest extends TestCase
         $ids = collect($response->json('data.users'))->pluck('id');
         $this->assertTrue($ids->contains($userA->id));
         $this->assertFalse($ids->contains($userB->id));
+    }
+
+    public function test_buildings_index_only_shows_the_callers_own_hotel(): void
+    {
+        $hotelA = $this->createHotelForNewTenant('A'.uniqid());
+        $hotelB = $this->createHotelForNewTenant('B'.uniqid());
+        $userA = $this->userForHotel($hotelA, ['view buildings']);
+
+        $buildingA = Building::create(['hotel_id' => $hotelA->id, 'name' => 'Tower A '.uniqid(), 'number' => (string) random_int(100, 999)]);
+        $buildingB = Building::create(['hotel_id' => $hotelB->id, 'name' => 'Tower B '.uniqid(), 'number' => (string) random_int(100, 999)]);
+
+        $response = $this->actingAs($userA, 'api')
+            ->withHeader('X-Hotel-Id', (string) $hotelA->id)
+            ->getJson('/api/users/buildings');
+
+        $response->assertOk();
+        $ids = collect($response->json('data'))->pluck('id');
+        $this->assertTrue($ids->contains($buildingA->id));
+        $this->assertFalse($ids->contains($buildingB->id));
+    }
+
+    public function test_cannot_update_or_delete_another_hotels_building(): void
+    {
+        $hotelA = $this->createHotelForNewTenant('A'.uniqid());
+        $hotelB = $this->createHotelForNewTenant('B'.uniqid());
+        $userA = $this->userForHotel($hotelA, ['manage buildings']);
+
+        $buildingB = Building::create(['hotel_id' => $hotelB->id, 'name' => 'Tower B '.uniqid(), 'number' => (string) random_int(100, 999)]);
+
+        $updateResponse = $this->actingAs($userA, 'api')
+            ->withHeader('X-Hotel-Id', (string) $hotelA->id)
+            ->postJson('/api/users/updateBuilding', ['id' => $buildingB->id, 'name' => 'Hijacked', 'number' => $buildingB->number]);
+        $updateResponse->assertStatus(422);
+        $this->assertDatabaseMissing('buildings', ['id' => $buildingB->id, 'name' => 'Hijacked']);
+
+        $deleteResponse = $this->actingAs($userA, 'api')
+            ->withHeader('X-Hotel-Id', (string) $hotelA->id)
+            ->deleteJson('/api/users/building', ['id_building' => $buildingB->id]);
+        $deleteResponse->assertStatus(422);
+        $this->assertDatabaseHas('buildings', ['id' => $buildingB->id]);
     }
 }

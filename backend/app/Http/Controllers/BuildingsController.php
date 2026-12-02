@@ -21,10 +21,11 @@ class BuildingsController extends Controller
         try {
             $perPage = \returnPerPage();
             $page = max(1, (int) request()->input('page', 1));
+            $hotelId = (int) request()->attributes->get('currentHotelId');
             $buildings = ReferenceDataCache::remember(
                 'buildings',
-                "page:{$page}:per:{$perPage}",
-                fn () => Building::where('active', 1)->paginate($perPage)
+                "hotel:{$hotelId}:page:{$page}:per:{$perPage}",
+                fn () => Building::where('hotel_id', $hotelId)->where('active', 1)->paginate($perPage)
             );
 
             return \Pagination($buildings);
@@ -38,6 +39,7 @@ class BuildingsController extends Controller
         DB::beginTransaction();
         try {
             $data = $request->only(['number', 'name', 'lock_id']);
+            $data['hotel_id'] = (int) $request->attributes->get('currentHotelId');
             $building = Building::create($data);
             $building['floors'] = [];
             if ($request->numberOfFloor) {
@@ -67,7 +69,8 @@ class BuildingsController extends Controller
 
     public function update(BuildingUpdateRequest $request)
     {
-        $building = Building::find($request->id);
+        $hotelId = (int) $request->attributes->get('currentHotelId');
+        $building = Building::where('hotel_id', $hotelId)->findOrFail($request->id);
         $building->name = $request->name;
         $building->number = $request->number;
         try {
@@ -82,8 +85,8 @@ class BuildingsController extends Controller
 
     public function destroy(BuildingIdRequest $request)
     {
-
-        $building = Building::findOrFail($request->id_building);
+        $hotelId = (int) $request->attributes->get('currentHotelId');
+        $building = Building::where('hotel_id', $hotelId)->findOrFail($request->id_building);
 
         $hasReservation = Reservation::whereIn('room_id', function ($query) use ($building) {
             $query->select('id')->from('rooms')

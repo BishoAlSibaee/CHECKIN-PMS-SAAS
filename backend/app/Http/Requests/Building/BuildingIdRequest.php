@@ -6,6 +6,7 @@ namespace App\Http\Requests\Building;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Http\Exceptions\HttpResponseException;
 use Illuminate\Contracts\Validation\Validator;
+use Illuminate\Validation\Rule;
 class BuildingIdRequest extends FormRequest
 {
     /**
@@ -23,8 +24,10 @@ class BuildingIdRequest extends FormRequest
      */
     public function rules(): array
     {
+        $hotelId = (int) $this->attributes->get('currentHotelId');
+
         return [
-        'id_building' => 'required|numeric|exists:buildings,id',
+        'id_building' => ['required', 'numeric', Rule::exists('buildings', 'id')->where('hotel_id', $hotelId)],
 
         ];
     }
