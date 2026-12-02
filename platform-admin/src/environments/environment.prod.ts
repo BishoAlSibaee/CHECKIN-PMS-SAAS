@@ -1,4 +1,4 @@
 export const environment = {
   production: true,
-  apiUrl: 'https://hotelsystemback.osus.network/api/',
+  apiUrl: 'https://api.checkin-pms.com/api/',
 };
