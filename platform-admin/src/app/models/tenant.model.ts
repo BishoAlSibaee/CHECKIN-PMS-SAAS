@@ -10,6 +10,7 @@ export interface Hotel {
   name_ar: string;
   name_en: string;
   is_active: boolean;
+  pms_protocol: 'legacy' | 'v1';
 }
 
 export const TENANT_CURRENCIES = ['SAR', 'USD', 'AED', 'EGP', 'KWD', 'QAR', 'BHD', 'OMR'] as const;

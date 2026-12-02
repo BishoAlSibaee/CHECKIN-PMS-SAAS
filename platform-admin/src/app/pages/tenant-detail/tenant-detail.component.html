@@ -157,6 +157,8 @@
           <tr>
             <th>الفرع</th>
             <th>الحالة</th>
+            <th>GRMS</th>
+            <th></th>
           </tr>
         </thead>
         <tbody>
@@ -173,10 +175,114 @@
                   <span class="badge badge-expired">غير نشط</span>
                 }
               </td>
+              <td>
+                <span class="badge" [class.badge-active]="hotel.pms_protocol === 'v1'" [class.badge-neutral]="hotel.pms_protocol === 'legacy'">
+                  {{ hotel.pms_protocol === 'v1' ? 'v1' : 'legacy' }}
+                </span>
+              </td>
+              <td>
+                <button type="button" class="btn btn-secondary btn-small" (click)="toggleGrmsPanel(hotel)">
+                  {{ expandedHotelId() === hotel.id ? 'إغلاق' : 'إدارة ربط GRMS' }}
+                </button>
+              </td>
             </tr>
+            @if (expandedHotelId() === hotel.id) {
+              <tr class="grms-panel-row">
+                <td colspan="4">
+                  <div class="grms-panel">
+                    @if (grmsError()) {
+                      <div class="alert alert-danger">{{ grmsError() }}</div>
+                    }
+
+                    @if (revealedSecret(); as s) {
+                      <div class="secret-reveal">
+                        <p class="secret-warning">
+                          احفظ هذا السر الآن وسلّمه لفريق GRMS — لن يظهر مرة أخرى بعد إغلاق هذا المربع.
+                        </p>
+                        <dl class="secret-fields">
+                          <dt>الاتجاه</dt>
+                          <dd>{{ s.direction === 'outbound' ? 'outbound (PMS → GRMS)' : 'inbound (GRMS → PMS)' }}</dd>
+                          <dt>key_id</dt>
+                          <dd><code>{{ s.key_id }}</code></dd>
+                          <dt>secret</dt>
+                          <dd><code>{{ s.secret }}</code></dd>
+                        </dl>
+                        <div class="secret-actions">
+                          <button type="button" class="btn btn-secondary btn-small" (click)="copySecret(s.key_id + ':' + s.secret)">
+                            {{ secretCopied() ? 'تم النسخ' : 'نسخ key_id:secret' }}
+                          </button>
+                          <button type="button" class="btn btn-primary btn-small" (click)="dismissSecret()">تم الحفظ، إغلاق</button>
+                        </div>
+                      </div>
+                    } @else {
+                      <div class="grms-protocol-row">
+                        <span class="hint">البروتوكول الحالي: <strong>{{ hotel.pms_protocol }}</strong></span>
+                        @if (hotel.pms_protocol === 'legacy') {
+                          <button
+                            type="button"
+                            class="btn btn-primary btn-small"
+                            [disabled]="updatingProtocol()"
+                            (click)="setProtocol(hotel, 'v1')"
+                          >
+                            تفعيل v1 لهذا الفرع
+                          </button>
+                        } @else {
+                          <button
+                            type="button"
+                            class="btn btn-secondary btn-small"
+                            [disabled]="updatingProtocol()"
+                            (click)="setProtocol(hotel, 'legacy')"
+                          >
+                            الرجوع إلى legacy
+                          </button>
+                        }
+                      </div>
+
+                      @if (grmsLoading()) {
+                        <p class="subtitle">جارٍ التحميل...</p>
+                      } @else {
+                        <div class="grms-directions">
+                          @for (direction of grmsDirections; track direction) {
+                            <div class="grms-direction-card">
+                              <div class="grms-direction-title">
+                                {{ direction === 'outbound' ? 'Outbound (PMS → GRMS)' : 'Inbound (GRMS → PMS)' }}
+                              </div>
+                              @if (activeCredential(direction); as cred) {
+                                <div class="grms-key-row">
+                                  <span>key_id: <code>{{ cred.key_id }}</code></span>
+                                  <span class="badge badge-active">فعّال</span>
+                                </div>
+                                <button
+                                  type="button"
+                                  class="btn btn-secondary btn-small"
+                                  [disabled]="generatingDirection() === direction"
+                                  (click)="rotateCredential(hotel, cred)"
+                                >
+                                  {{ generatingDirection() === direction ? 'جارٍ...' : 'تدوير المفتاح (Rotate)' }}
+                                </button>
+                              } @else {
+                                <p class="hint">لا يوجد مفتاح فعّال لهذا الاتجاه بعد.</p>
+                                <button
+                                  type="button"
+                                  class="btn btn-primary btn-small"
+                                  [disabled]="generatingDirection() === direction"
+                                  (click)="generateCredential(hotel, direction)"
+                                >
+                                  {{ generatingDirection() === direction ? 'جارٍ الإنشاء...' : 'إنشاء مفتاح' }}
+                                </button>
+                              }
+                            </div>
+                          }
+                        </div>
+                      }
+                    }
+                  </div>
+                </td>
+              </tr>
+            }
           } @empty {
             <tr>
-              <td colspan="2" class="empty-row">لا توجد فروع</td>
+              <td colspan="4" class="empty-row">لا توجد فروع</td>
             </tr>
           }
         </tbody>

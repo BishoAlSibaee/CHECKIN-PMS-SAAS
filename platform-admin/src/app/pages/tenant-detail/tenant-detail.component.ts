@@ -2,7 +2,9 @@ import { Component, OnInit, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { ActivatedRoute, RouterLink } from '@angular/router';
 import { TenantsService } from '../../services/tenants.service';
-import { Tenant } from '../../models/tenant.model';
+import { GrmsCredentialsService } from '../../services/grms-credentials.service';
+import { Hotel, Tenant } from '../../models/tenant.model';
+import { GeneratedGrmsSecret, GrmsCredential, GrmsCredentialDirection, PmsProtocol } from '../../models/grms-credential.model';
 
 @Component({
   selector: 'app-tenant-detail',
@@ -41,11 +43,23 @@ export class TenantDetailComponent implements OnInit {
   floorsCount = 4;
   roomsPerFloor = 10;
 
+  // GRMS linking (per branch)
+  readonly grmsDirections: GrmsCredentialDirection[] = ['outbound', 'inbound'];
+  readonly expandedHotelId = signal<number | null>(null);
+  readonly grmsLoading = signal(false);
+  readonly grmsError = signal<string | null>(null);
+  readonly grmsCredentials = signal<GrmsCredential[]>([]);
+  readonly generatingDirection = signal<GrmsCredentialDirection | null>(null);
+  readonly updatingProtocol = signal(false);
+  readonly revealedSecret = signal<GeneratedGrmsSecret | null>(null);
+  readonly secretCopied = signal(false);
+
   private tenantId!: number;
 
   constructor(
     private route: ActivatedRoute,
     private tenantsService: TenantsService,
+    private grmsCredentialsService: GrmsCredentialsService,
   ) {}
 
   ngOnInit(): void {
@@ -183,5 +197,141 @@ export class TenantDetailComponent implements OnInit {
           this.addBranchError.set(err?.error?.message || 'تعذر إضافة الفرع');
         },
       });
+  }
+
+  // --- GRMS linking ---
+
+  toggleGrmsPanel(hotel: Hotel): void {
+    if (this.expandedHotelId() === hotel.id) {
+      this.expandedHotelId.set(null);
+      return;
+    }
+
+    this.expandedHotelId.set(hotel.id);
+    this.revealedSecret.set(null);
+    this.loadGrmsCredentials(hotel.id);
+  }
+
+  loadGrmsCredentials(hotelId: number): void {
+    this.grmsLoading.set(true);
+    this.grmsError.set(null);
+
+    this.grmsCredentialsService.list(hotelId).subscribe({
+      next: (res) => {
+        this.grmsLoading.set(false);
+        if (res.success) {
+          this.grmsCredentials.set(res.data);
+        } else {
+          this.grmsError.set(res.message || 'تعذر جلب مفاتيح GRMS');
+        }
+      },
+      error: (err) => {
+        this.grmsLoading.set(false);
+        this.grmsError.set(err?.error?.message || 'تعذر جلب مفاتيح GRMS');
+      },
+    });
+  }
+
+  /** The current active credential for a direction, if one exists. */
+  activeCredential(direction: GrmsCredentialDirection): GrmsCredential | undefined {
+    return this.grmsCredentials().find((c) => c.direction === direction && c.is_active);
+  }
+
+  generateCredential(hotel: Hotel, direction: GrmsCredentialDirection): void {
+    this.generatingDirection.set(direction);
+    this.grmsError.set(null);
+
+    this.grmsCredentialsService.generate(hotel.id, direction).subscribe({
+      next: (res) => {
+        this.generatingDirection.set(null);
+        if (res.success) {
+          this.revealedSecret.set(res.data);
+          this.secretCopied.set(false);
+          this.loadGrmsCredentials(hotel.id);
+        } else {
+          this.grmsError.set(res.message || 'تعذر إنشاء المفتاح');
+        }
+      },
+      error: (err) => {
+        this.generatingDirection.set(null);
+        this.grmsError.set(err?.error?.message || 'تعذر إنشاء المفتاح');
+      },
+    });
+  }
+
+  rotateCredential(hotel: Hotel, credential: GrmsCredential): void {
+    const confirmed = confirm(
+      `سيتم إبطال المفتاح الحالي لاتجاه "${credential.direction === 'outbound' ? 'outbound' : 'inbound'}" فورًا واستبداله بآخر جديد. ` +
+        'يجب تحديث الطرف الآخر (GRMS) بالمفتاح الجديد فورًا وإلا سينقطع الربط. متابعة؟',
+    );
+    if (!confirmed) return;
+
+    this.generatingDirection.set(credential.direction);
+    this.grmsError.set(null);
+
+    this.grmsCredentialsService.rotate(credential.id).subscribe({
+      next: (res) => {
+        this.generatingDirection.set(null);
+        if (res.success) {
+          this.revealedSecret.set(res.data);
+          this.secretCopied.set(false);
+          this.loadGrmsCredentials(hotel.id);
+        } else {
+          this.grmsError.set(res.message || 'تعذر تدوير المفتاح');
+        }
+      },
+      error: (err) => {
+        this.generatingDirection.set(null);
+        this.grmsError.set(err?.error?.message || 'تعذر تدوير المفتاح');
+      },
+    });
+  }
+
+  setProtocol(hotel: Hotel, protocol: PmsProtocol): void {
+    if (protocol === hotel.pms_protocol) return;
+
+    if (protocol === 'v1') {
+      const hasOutbound = !!this.activeCredential('outbound');
+      const hasInbound = !!this.activeCredential('inbound');
+      if (!hasOutbound || !hasInbound) {
+        const proceed = confirm(
+          'لا يوجد مفتاحا outbound وinbound فعّالان بعد لهذا الفرع. التفعيل الآن سيقطع أي تكامل قديم قبل أن يصبح الجديد جاهزًا. متابعة؟',
+        );
+        if (!proceed) return;
+      } else {
+        const proceed = confirm('تأكد أن فريق GRMS أكد نجاح الربط بالمفتاحين قبل المتابعة. هل تم التأكيد؟');
+        if (!proceed) return;
+      }
+    } else {
+      const proceed = confirm('سيتم إرجاع هذا الفرع إلى بروتوكول GRMS القديم (legacy). متابعة؟');
+      if (!proceed) return;
+    }
+
+    this.updatingProtocol.set(true);
+    this.grmsError.set(null);
+
+    this.grmsCredentialsService.updateProtocol(hotel.id, protocol).subscribe({
+      next: (res) => {
+        this.updatingProtocol.set(false);
+        if (res.success) {
+          this.load();
+        } else {
+          this.grmsError.set(res.message || 'تعذر تحديث البروتوكول');
+        }
+      },
+      error: (err) => {
+        this.updatingProtocol.set(false);
+        this.grmsError.set(err?.error?.message || 'تعذر تحديث البروتوكول');
+      },
+    });
+  }
+
+  dismissSecret(): void {
+    this.revealedSecret.set(null);
+    this.secretCopied.set(false);
+  }
+
+  copySecret(secret: string): void {
+    navigator.clipboard?.writeText(secret).then(() => this.secretCopied.set(true));
   }
 }

@@ -167,3 +167,110 @@ tr:last-child td {
   color: var(--color-text-muted);
   padding: 32px;
 }
+
+.badge-neutral {
+  background: var(--color-border);
+  color: var(--color-text-muted);
+}
+
+.grms-panel-row td {
+  padding: 0;
+  background: color-mix(in srgb, var(--color-border) 25%, transparent);
+}
+
+.grms-panel {
+  padding: 20px 24px;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.grms-protocol-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.grms-directions {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 16px;
+}
+
+@media (max-width: 560px) {
+  .grms-directions {
+    grid-template-columns: 1fr;
+  }
+}
+
+.grms-direction-card {
+  background: var(--color-surface, #fff);
+  border: 1px solid var(--color-border);
+  border-radius: 8px;
+  padding: 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.grms-direction-title {
+  font-weight: 600;
+  font-size: 13px;
+}
+
+.grms-key-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 13px;
+}
+
+.grms-direction-card code {
+  font-size: 12px;
+  word-break: break-all;
+}
+
+.secret-reveal {
+  border: 2px solid var(--color-danger, #d33);
+  border-radius: 8px;
+  padding: 16px;
+  background: color-mix(in srgb, var(--color-danger, #d33) 6%, transparent);
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.secret-warning {
+  margin: 0;
+  font-weight: 600;
+  font-size: 13px;
+}
+
+.secret-fields {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 8px 16px;
+  margin: 0;
+}
+
+.secret-fields dt {
+  color: var(--color-text-muted);
+  font-size: 12px;
+}
+
+.secret-fields dd {
+  margin: 0;
+}
+
+.secret-fields code {
+  word-break: break-all;
+  font-size: 13px;
+}
+
+.secret-actions {
+  display: flex;
+  gap: 10px;
+}
