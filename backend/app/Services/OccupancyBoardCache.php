@@ -34,10 +34,12 @@ class OccupancyBoardCache
 
     /**
      * @param  array<string, mixed>  $filters
+     * @param  int|null  $hotelId  Must be passed for any tenant-facing call — see
+     *                             RoomOccupancyService::buildBoard() for why null exists.
      */
-    public static function remember(Carbon $date, array $filters, callable $resolver): array
+    public static function remember(Carbon $date, array $filters, callable $resolver, ?int $hotelId = null): array
     {
-        $suffix = sprintf('%s:%s', $date->toDateString(), md5(json_encode($filters)));
+        $suffix = sprintf('hotel:%s:%s:%s', $hotelId ?? 'all', $date->toDateString(), md5(json_encode($filters)));
 
         return VersionedCache::remember(
             'occupancy_board',

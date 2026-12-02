@@ -3,7 +3,10 @@
 namespace Tests\Feature\Tenancy;
 
 use App\Models\Building;
+use App\Models\Floor;
 use App\Models\Hotel;
+use App\Models\Room;
+use App\Models\RoomType;
 use App\Models\Tenant;
 use App\Models\User;
 use Illuminate\Foundation\Testing\DatabaseTransactions;
@@ -208,5 +211,49 @@ class TenantIsolationTest extends TestCase
             ->deleteJson('/api/users/building', ['id_building' => $buildingB->id]);
         $deleteResponse->assertStatus(422);
         $this->assertDatabaseHas('buildings', ['id' => $buildingB->id]);
+    }
+
+    private function createRoomForHotel(Hotel $hotel): Room
+    {
+        $building = Building::create(['hotel_id' => $hotel->id, 'name' => 'Tower '.uniqid(), 'number' => (string) random_int(100, 999)]);
+        $floor = Floor::create(['building_id' => $building->id, 'number' => '1', 'active' => 1]);
+        $roomType = RoomType::create(['name_ar' => 'نوع '.uniqid(), 'name_en' => 'Type '.uniqid(), 'active_type' => 1]);
+
+        return Room::forceCreate([
+            'building_id' => $building->id,
+            'floor_id' => $floor->id,
+            'number' => (string) random_int(1000, 9999),
+            'room_type_id' => $roomType->id,
+            'capacity' => 2,
+            'roomStatus' => 1,
+            'active' => 1,
+        ]);
+    }
+
+    /**
+     * Regression for the room board showing a different hotel's buildings/
+     * rooms — RoomOccupancyService::buildBoard() queried Room with zero
+     * hotel scoping (only reachable via building->hotel_id), so every
+     * hotel's board quietly included every other hotel's rooms (and their
+     * live reservation data) until buildBoard()/summaryCountsForDate() were
+     * given a required $hotelId filter.
+     */
+    public function test_occupancy_board_only_shows_the_callers_own_hotel_rooms(): void
+    {
+        $hotelA = $this->createHotelForNewTenant('A'.uniqid());
+        $hotelB = $this->createHotelForNewTenant('B'.uniqid());
+        $userA = $this->userForHotel($hotelA, ['view reservations']);
+
+        $roomA = $this->createRoomForHotel($hotelA);
+        $roomB = $this->createRoomForHotel($hotelB);
+
+        $response = $this->actingAs($userA, 'api')
+            ->withHeader('X-Hotel-Id', (string) $hotelA->id)
+            ->getJson('/api/users/rooms/occupancy-board?date='.now()->toDateString());
+
+        $response->assertOk();
+        $ids = collect($response->json('data.rooms'))->pluck('id');
+        $this->assertTrue($ids->contains($roomA->id));
+        $this->assertFalse($ids->contains($roomB->id));
     }
 }

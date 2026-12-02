@@ -11,9 +11,9 @@ class DashboardSummaryCache
     /**
      * @return array<string, mixed>
      */
-    public static function remember(Carbon $date, callable $resolver): array
+    public static function remember(Carbon $date, callable $resolver, ?int $hotelId = null): array
     {
-        $suffix = $date->toDateString();
+        $suffix = sprintf('hotel:%s:%s', $hotelId ?? 'all', $date->toDateString());
 
         return VersionedCache::remember(
             'dashboard_summary',

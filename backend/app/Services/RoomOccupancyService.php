@@ -12,14 +12,22 @@ use Illuminate\Support\Collection;
 class RoomOccupancyService
 {
     /**
+     * @param  int|null  $hotelId  Scopes rooms to this hotel via their building. Null is
+     *                             for the few pre-existing internal/QA call sites that
+     *                             predate multi-hotel support (see ReportVerificationService)
+     *                             — every tenant-facing endpoint must pass a real hotel id.
      * @param  array{building_id?: int, floor_id?: int, suite_id?: int, occupancy_status?: string, search?: string}  $filters
      */
-    public function buildBoard(Carbon $date, array $filters = []): array
+    public function buildBoard(Carbon $date, ?int $hotelId = null, array $filters = []): array
     {
         $dateStr = $date->toDateString();
 
         $query = Room::with(['roomType', 'building', 'floor', 'suite.floor'])
             ->where('active', 1);
+
+        if ($hotelId !== null) {
+            $query->whereHas('building', fn ($q) => $q->where('hotel_id', $hotelId));
+        }
 
         if (! empty($filters['building_id'])) {
             $query->where('building_id', (int) $filters['building_id']);
@@ -83,21 +91,24 @@ class RoomOccupancyService
     /**
      * Summary counts only (for dashboard) — lightweight, no room payloads.
      */
-    public function summaryForDate(Carbon $date): array
+    public function summaryForDate(Carbon $date, ?int $hotelId = null): array
     {
-        return $this->summaryCountsForDate($date);
+        return $this->summaryCountsForDate($date, $hotelId);
     }
 
     /**
      * Occupancy summary without building full board payloads (faster for reports/dashboard).
      */
-    public function summaryCountsForDate(Carbon $date): array
+    public function summaryCountsForDate(Carbon $date, ?int $hotelId = null): array
     {
         $dateStr = $date->toDateString();
 
-        $rooms = Room::query()
-            ->where('active', 1)
-            ->get(['id', 'roomStatus', 'active']);
+        $query = Room::query()->where('active', 1);
+        if ($hotelId !== null) {
+            $query->whereHas('building', fn ($q) => $q->where('hotel_id', $hotelId));
+        }
+
+        $rooms = $query->get(['id', 'roomStatus', 'active', 'building_id']);
 
         $reservationByRoom = $this->loadReservationsByRoom($rooms->pluck('id'), $dateStr);
 

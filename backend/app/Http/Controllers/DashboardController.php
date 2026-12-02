@@ -23,10 +23,11 @@ class DashboardController extends Controller
     {
         try {
             $today = Carbon::today();
+            $hotelId = (int) request()->attributes->get('currentHotelId');
 
-            $payload = DashboardSummaryCache::remember($today, function () use ($today) {
-                return $this->buildSummaryPayload($today);
-            });
+            $payload = DashboardSummaryCache::remember($today, function () use ($today, $hotelId) {
+                return $this->buildSummaryPayload($today, $hotelId);
+            }, $hotelId);
 
             return \SuccessData('Dashboard summary retrieved', $payload);
         } catch (\Exception $e) {
@@ -37,12 +38,12 @@ class DashboardController extends Controller
     /**
      * @return array<string, mixed>
      */
-    private function buildSummaryPayload(Carbon $today): array
+    private function buildSummaryPayload(Carbon $today, int $hotelId): array
     {
         $periodStart = $this->rollingPeriodStart($today);
         $periodEnd = $this->rollingPeriodEnd($today);
 
-        $occupancy = $this->occupancyService->summaryForDate($today);
+        $occupancy = $this->occupancyService->summaryForDate($today, $hotelId);
 
         $periodRevenue = $this->revenueAccrualService->calculate(
             'total',
