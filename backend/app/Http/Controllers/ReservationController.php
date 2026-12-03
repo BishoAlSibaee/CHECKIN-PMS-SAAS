@@ -2008,6 +2008,15 @@ class ReservationController extends Controller
 
             DB::commit();
 
+            // This full-cancel branch flips reservation_status to CANCELLED
+            // but only ever told the frontend via 'reservation_refunded',
+            // which has no entry in GRMS_V1_EVENT_TYPES — GRMS was never
+            // told the rooms were freed. Reusing cancel()'s own action name
+            // gets the identical reservation.cancelled payload cancel() sends.
+            if (! $newExpireDate) {
+                $this->enqueueGrmsOutboxEvent((int) $reservation->id, 'reservation_cancelled');
+            }
+
             $this->livePublisher->publishPaymentChanged(
                 (int) $request->reservation_id,
                 $newExpireDate ? 'partial_refund' : 'refund_processed'

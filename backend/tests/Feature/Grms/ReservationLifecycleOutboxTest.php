@@ -260,6 +260,64 @@ class ReservationLifecycleOutboxTest extends TestCase
         Carbon::setTestNow();
     }
 
+    /**
+     * Regression: refund() fully cancels a reservation (reservation_status
+     * -> CANCELLED) when there's no new_expire_date, but used to only ever
+     * fire the 'reservation_refunded' live action — not in
+     * GRMS_V1_EVENT_TYPES, so GRMS was never told the rooms were freed and
+     * kept the booking ACTIVE, same symptom as the whole-reservation
+     * checkout gap above.
+     */
+    public function test_full_cancel_refund_also_sends_reservation_cancelled(): void
+    {
+        Carbon::setTestNow('2026-06-01');
+
+        // paid_net (not remaining_nights) so this doesn't depend on
+        // ReservationDailyCharge rows, which only the real booking flow
+        // (not this test's direct-DB makeReservationWithRooms()) creates.
+        \App\Models\RefundPolicy::query()->where('timing', 'before_start')->where('rent_type', 0)->delete();
+        \App\Models\RefundPolicy::create([
+            'name' => 'Test — before start (50% paid_net)',
+            'rent_type' => 0,
+            'timing' => 'before_start',
+            'days_threshold' => 7,
+            'days_before_checkin' => 7,
+            'refund_percent' => 50,
+            'refund_basis' => 'paid_net',
+            'payment_status' => 2,
+            'during_stay' => 0,
+        ]);
+
+        $room = $this->findOrCreateAvailableRoom('2026-06-15', '2026-06-20');
+        $hotelId = $this->setHotelToV1($room);
+        [$reservation] = $this->makeReservationWithRooms([$room], '2026-06-15', '2026-06-20');
+        $reservation->payments()->create([
+            'pay' => $reservation->total,
+            'type' => 0,
+            'user_id' => $this->apiTestUser()->id,
+        ]);
+
+        $user = $this->userWithApiPermissions(['manage refunds']);
+        $response = $this->actingAs($user, 'api')->postJson('/api/users/refund', [
+            'reservation_id' => $reservation->id,
+        ]);
+        $response->assertOk();
+
+        $reservation->refresh();
+        $this->assertSame(Reservation::STATUS_CANCELLED, (int) $reservation->reservation_status);
+
+        $event = GrmsOutboxEvent::where('hotel_id', $hotelId)
+            ->where('entity_id', (string) $reservation->id)
+            ->where('type', 'reservation.cancelled')
+            ->first();
+
+        $this->assertNotNull($event, 'refund() must tell GRMS the reservation was cancelled.');
+        $this->assertCount(1, $event->payload['data']['rooms']);
+        $this->assertSame($room->number, $event->payload['data']['rooms'][0]['room']['code']);
+
+        Carbon::setTestNow();
+    }
+
     public function test_a_legacy_hotel_never_gets_an_outbox_event(): void
     {
         Carbon::setTestNow('2026-08-16');
