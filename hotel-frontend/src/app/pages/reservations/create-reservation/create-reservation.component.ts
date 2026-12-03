@@ -86,21 +86,11 @@ export class CreateReservationComponent implements OnInit, OnDestroy {
   isSavingNewClient = false;
   /** Set when saveNewClient() finds an existing client with the same mobile/email/IdNumber. */
   duplicateClientFound: Client | null = null;
-  readonly countryCodes: { code: string; name: string; key: string }[] = [
-    { code: '+966', name: 'Saudi Arabia', key: 'COUNTRIES.SAUDI_ARABIA' },
-    { code: '+963', name: 'Syria', key: 'COUNTRIES.SYRIA' },
-    { code: '+971', name: 'UAE', key: 'COUNTRIES.UAE' },
-    { code: '+965', name: 'Kuwait', key: 'COUNTRIES.KUWAIT' },
-    { code: '+974', name: 'Qatar', key: 'COUNTRIES.QATAR' },
-    { code: '+973', name: 'Bahrain', key: 'COUNTRIES.BAHRAIN' },
-    { code: '+968', name: 'Oman', key: 'COUNTRIES.OMAN' },
-    { code: '+962', name: 'Jordan', key: 'COUNTRIES.JORDAN' },
-    { code: '+961', name: 'Lebanon', key: 'COUNTRIES.LEBANON' },
-    { code: '+964', name: 'Iraq', key: 'COUNTRIES.IRAQ' },
-    { code: '+20', name: 'Egypt', key: 'COUNTRIES.EGYPT' },
+  /** Kept to just these two markets for now — add more here when the business needs them. */
+  readonly countryCodes: { code: string; key: string }[] = [
+    { code: '+966', key: 'COUNTRIES.SAUDI_ARABIA' },
+    { code: '+963', key: 'COUNTRIES.SYRIA' },
   ];
-  filteredCountryCodes: { code: string; name: string; key: string }[] = [...this.countryCodes];
-  showCountryDropdown = false;
   newClient: any = this.blankNewClient();
   isLoading = false;
   isSaving = false;
@@ -909,21 +899,11 @@ export class CreateReservationComponent implements OnInit, OnDestroy {
     };
   }
 
-  filterCountryCodes(): void {
-    const term = (this.newClient.international_code || '').toString().toLowerCase();
-    this.filteredCountryCodes = this.countryCodes.filter(
-      c => c.code.toLowerCase().includes(term) || c.name.toLowerCase().includes(term)
-    );
-    this.showCountryDropdown = true;
-  }
-
-  selectCountryCode(code: string): void {
-    this.newClient.international_code = code;
-    this.showCountryDropdown = false;
-  }
-
-  onBlurCountry(): void {
-    setTimeout(() => (this.showCountryDropdown = false), 200);
+  /** A guest's own habit of typing the local leading 0 (e.g. "0594470880") must not
+   *  survive into a field that already carries the country code, or the stored value
+   *  becomes an invalid number like "+9660594470880". */
+  private stripLeadingZero(mobile: string): string {
+    return (mobile || '').replace(/^0+/, '');
   }
 
   openAddClientModal(): void {
@@ -931,7 +911,6 @@ export class CreateReservationComponent implements OnInit, OnDestroy {
     this.isSubmittedNewClient = false;
     this.isSavingNewClient = false;
     this.duplicateClientFound = null;
-    this.filteredCountryCodes = [...this.countryCodes];
 
     // Prefill from whatever the receptionist already typed in the search box —
     // digits-only means they were searching by phone, not a name.
@@ -999,6 +978,7 @@ export class CreateReservationComponent implements OnInit, OnDestroy {
   private submitNewClient(): void {
     const payload = {
       ...this.newClient,
+      mobile: this.stripLeadingZero(this.newClient.mobile),
       email: this.newClient.email || '',
       birth_date: this.newClient.birth_date || '',
       nationality: this.newClient.nationality || '',

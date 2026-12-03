@@ -28,21 +28,11 @@ export class ClientsComponent implements OnInit, OnDestroy {
 
   showAddModal = false;
   isSubmitted = false;
-  countryCodes: {code: string, name: string, key: string}[] = [
-    { code: '+966', name: 'Saudi Arabia', key: 'COUNTRIES.SAUDI_ARABIA' },
-    { code: '+963', name: 'Syria', key: 'COUNTRIES.SYRIA' },
-    { code: '+971', name: 'UAE', key: 'COUNTRIES.UAE' },
-    { code: '+965', name: 'Kuwait', key: 'COUNTRIES.KUWAIT' },
-    { code: '+974', name: 'Qatar', key: 'COUNTRIES.QATAR' },
-    { code: '+973', name: 'Bahrain', key: 'COUNTRIES.BAHRAIN' },
-    { code: '+968', name: 'Oman', key: 'COUNTRIES.OMAN' },
-    { code: '+962', name: 'Jordan', key: 'COUNTRIES.JORDAN' },
-    { code: '+961', name: 'Lebanon', key: 'COUNTRIES.LEBANON' },
-    { code: '+964', name: 'Iraq', key: 'COUNTRIES.IRAQ' },
-    { code: '+20', name: 'Egypt', key: 'COUNTRIES.EGYPT' }
+  /** Kept to just these two markets for now — add more here when the business needs them. */
+  readonly countryCodes: {code: string, key: string}[] = [
+    { code: '+966', key: 'COUNTRIES.SAUDI_ARABIA' },
+    { code: '+963', key: 'COUNTRIES.SYRIA' },
   ];
-  filteredCountryCodes: {code: string, name: string, key: string}[] = [];
-  showCountryDropdown = false;
 
   readonly guestTypeOptions = ['CITIZEN', 'RESIDENT', 'VISITOR', 'GULF CITIZEN'] as const;
 
@@ -84,28 +74,13 @@ export class ClientsComponent implements OnInit, OnDestroy {
     private router: Router,
     private translate: TranslateService,
     private dataService: DataService
-  ) {
-    this.filteredCountryCodes = [...this.countryCodes];
-  }
+  ) {}
 
-  filterCountryCodes() {
-    const term = this.newClient.international_code?.toString().toLowerCase() || '';
-    this.filteredCountryCodes = this.countryCodes.filter(c =>
-      c.code.toLowerCase().includes(term) ||
-      c.name.toLowerCase().includes(term)
-    );
-    this.showCountryDropdown = true;
-  }
-
-  selectCountryCode(code: string) {
-    this.newClient.international_code = code;
-    this.showCountryDropdown = false;
-  }
-
-  onBlurCountry() {
-    setTimeout(() => {
-      this.showCountryDropdown = false;
-    }, 200);
+  /** A guest's own habit of typing the local leading 0 (e.g. "0594470880") must not
+   *  survive into a field that already carries the country code, or the stored value
+   *  becomes an invalid number like "+9660594470880". */
+  private stripLeadingZero(mobile: string): string {
+    return (mobile || '').replace(/^0+/, '');
   }
 
   ngOnInit(): void {
@@ -226,7 +201,6 @@ export class ClientsComponent implements OnInit, OnDestroy {
     this.showAddModal = true;
     this.isSubmitted = false;
     this.isSaving = false;
-    this.filteredCountryCodes = [...this.countryCodes];
     this.newClient = {
       first_name: '',
       last_name: '',
@@ -254,6 +228,7 @@ export class ClientsComponent implements OnInit, OnDestroy {
     this.isSaving = true;
     const payload = {
       ...this.newClient,
+      mobile: this.stripLeadingZero(this.newClient.mobile),
       email: this.newClient.email || '',
       birth_date: this.newClient.birth_date || '',
       nationality: this.newClient.nationality || '',

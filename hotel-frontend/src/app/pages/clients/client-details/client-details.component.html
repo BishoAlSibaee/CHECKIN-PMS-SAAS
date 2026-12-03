@@ -389,15 +389,9 @@
             </div>
             <div class="col-md-4">
               <label class="form-label small fw-bold" for="edit-country-code">{{ 'CLIENTS.COUNTRY_CODE' | translate }}</label>
-              <div class="position-relative">
-                <input id="edit-country-code" type="text" name="international_code" [(ngModel)]="editClientData.international_code" (input)="filterCountryCodes()" (focus)="showCountryDropdown = true" (blur)="onBlurCountry()" class="form-control text-center" placeholder="+966">
-                <div *ngIf="showCountryDropdown && filteredCountryCodes.length > 0" class="country-dropdown shadow-sm border rounded">
-                  <div *ngFor="let country of filteredCountryCodes" (mousedown)="selectCountryCode(country.code)" class="country-option p-2 small d-flex justify-content-between">
-                    <span class="fw-medium">{{ country.code }}</span>
-                    <span class="text-muted">{{ country.key | translate }}</span>
-                  </div>
-                </div>
-              </div>
+              <select id="edit-country-code" name="international_code" [(ngModel)]="editClientData.international_code" class="form-select text-center">
+                <option *ngFor="let country of countryCodes" [value]="country.code">{{ country.key | translate }} {{ country.code }}</option>
+              </select>
             </div>
             <div class="col-md-8">
               <label class="form-label small fw-bold" for="edit-mobile">{{ 'CLIENTS.MOBILE' | translate }} *</label>

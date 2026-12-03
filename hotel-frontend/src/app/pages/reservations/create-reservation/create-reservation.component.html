@@ -832,27 +832,12 @@
         <div class="col-md-6">
           <label class="form-label small fw-bold" for="newClientMobile">{{ 'CLIENTS.MOBILE' | translate }} <span class="text-danger">*</span></label>
           <div class="input-group" [class.is-invalid]="isSubmittedNewClient && !newClient.mobile">
-            <div class="position-relative" style="max-width: 90px;">
-              <input type="text"
-                     [(ngModel)]="newClient.international_code"
-                     name="newClientCountryCode"
-                     (input)="filterCountryCodes()"
-                     (focus)="showCountryDropdown = true"
-                     (blur)="onBlurCountry()"
-                     class="form-control border-end-0 text-center px-1"
-                     placeholder="+966"
-                     style="font-size: 0.8rem; height: 100%;"
-                     [attr.aria-label]="'CLIENTS.COUNTRY_CODE' | translate">
-              <div *ngIf="showCountryDropdown && filteredCountryCodes.length > 0"
-                   class="country-dropdown shadow-sm border rounded">
-                <button type="button" *ngFor="let country of filteredCountryCodes"
-                        (click)="selectCountryCode(country.code)"
-                        class="country-option p-2 small w-100 text-start border-0 bg-transparent">
-                  <span class="fw-bold">{{ country.code }}</span>
-                  <span class="text-muted ms-1">{{ country.key | translate }}</span>
-                </button>
-              </div>
-            </div>
+            <select id="newClientCountryCode" name="newClientCountryCode"
+                    [(ngModel)]="newClient.international_code"
+                    class="form-select border-end-0" style="max-width: 120px; font-size: 0.85rem;"
+                    [attr.aria-label]="'CLIENTS.COUNTRY_CODE' | translate">
+              <option *ngFor="let country of countryCodes" [value]="country.code">{{ country.key | translate }} {{ country.code }}</option>
+            </select>
             <input id="newClientMobile" type="text" [(ngModel)]="newClient.mobile" name="newClientMobile" class="form-control"
                    [class.is-invalid]="isSubmittedNewClient && !newClient.mobile" placeholder="5XXXXXXXX">
           </div>
