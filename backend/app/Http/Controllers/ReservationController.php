@@ -672,6 +672,8 @@ class ReservationController extends Controller
             // Whole-reservation check-in/out now also keeps every active
             // room's own per-room logedin in sync, so a later per-room
             // action (checkInRoom/checkOutRoom) sees accurate starting state.
+            $checkedOutRoomNumbers = [];
+            $checkedOutHotelId = 0;
             if ($pendingLogedin !== null) {
                 foreach ($reservation->reservationRooms as $resRoom) {
                     if (ReservationRoom::isCancelled((int) $resRoom->status)) {
@@ -690,6 +692,10 @@ class ReservationController extends Controller
                         $resRoom->save();
                         if ($resRoom->room_id) {
                             $this->roomStatusService->markNeedsPreparation($resRoom->room_id);
+                        }
+                        if ($resRoom->room?->number) {
+                            $checkedOutRoomNumbers[] = $resRoom->room->number;
+                            $checkedOutHotelId = $checkedOutHotelId ?: (int) ($resRoom->room->building?->hotel_id ?? 0);
                         }
                     }
                 }
@@ -711,6 +717,28 @@ class ReservationController extends Controller
             $this->changeLogService->recordIfChanged($id, $logAction, $beforeSnapshot, $afterSnapshot);
 
             DB::commit();
+
+            // This whole-reservation path used to never tell GRMS a room was
+            // checked out at all — only the dedicated per-room check-out
+            // endpoint (checkOutRoom()) did. Same contract shape as there:
+            // rooms[] scoped to just the room(s) actually checking out now.
+            if ($isCheckingOut && $checkedOutHotelId > 0 && !empty($checkedOutRoomNumbers)
+                && \App\Services\Grms\GrmsProtocolGuard::allows($checkedOutHotelId, 'v1')) {
+                app(\App\Services\Grms\GrmsOutboxService::class)->enqueue(
+                    $checkedOutHotelId,
+                    'stay.checked_out',
+                    'reservation',
+                    (string) $reservation->id,
+                    (int) $reservation->fresh()->version,
+                    [
+                        'reservation' => ['id' => (string) $reservation->id],
+                        'rooms' => collect($checkedOutRoomNumbers)->map(fn ($number) => [
+                            'room' => ['code' => $number],
+                            'checked_out_at' => now()->toIso8601String(),
+                        ])->values()->all(),
+                    ],
+                );
+            }
 
             $action = 'reservation_updated';
             if ($pendingLogedin === Reservation::LOGEDIN_IN_HOUSE) {

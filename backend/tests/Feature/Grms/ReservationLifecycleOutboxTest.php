@@ -222,6 +222,44 @@ class ReservationLifecycleOutboxTest extends TestCase
         Carbon::setTestNow();
     }
 
+    /**
+     * Regression: the whole-reservation check-out action (the reservation
+     * detail page's main "Check out" button, PATCH /reservations/{id} with
+     * logedin=0) used to skip GRMS entirely — only the per-room check-out
+     * endpoint sent stay.checked_out. GRMS then never learned the room was
+     * vacated, leaving it stuck "occupied" and rejecting the next booking
+     * of that room as room_not_free.
+     */
+    public function test_whole_reservation_checkout_also_sends_stay_checked_out(): void
+    {
+        Carbon::setTestNow('2026-08-16');
+
+        $room = $this->findOrCreateAvailableRoom('2026-08-15', '2026-08-30');
+        $hotelId = $this->setHotelToV1($room);
+        [$reservation, $resRooms] = $this->makeReservationWithRooms([$room], '2026-08-15', '2026-08-18');
+        $resRooms[0]->update(['logedin' => ReservationRoom::LOGEDIN_IN_HOUSE, 'login_time' => now()]);
+        $reservation->update(['logedin' => Reservation::LOGEDIN_IN_HOUSE, 'login_time' => now()]);
+        $reservation->payments()->create(['pay' => $reservation->total, 'type' => 0, 'user_id' => $this->apiTestUser()->id]);
+
+        $user = $this->userWithApiPermissions(['view reservations', 'update reservations']);
+        $response = $this->actingAs($user, 'api')->patchJson(
+            "/api/users/reservations/{$reservation->id}",
+            ['logedin' => 0],
+        );
+        $response->assertOk();
+
+        $events = GrmsOutboxEvent::where('hotel_id', $hotelId)
+            ->where('entity_id', (string) $reservation->id)
+            ->where('type', 'stay.checked_out')
+            ->get();
+
+        $this->assertCount(1, $events);
+        $this->assertCount(1, $events->first()->payload['data']['rooms']);
+        $this->assertSame($room->number, $events->first()->payload['data']['rooms'][0]['room']['code']);
+
+        Carbon::setTestNow();
+    }
+
     public function test_a_legacy_hotel_never_gets_an_outbox_event(): void
     {
         Carbon::setTestNow('2026-08-16');
